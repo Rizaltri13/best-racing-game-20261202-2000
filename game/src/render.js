@@ -45,6 +45,38 @@ export function createRenderer(canvas) {
       light: groundRandom() < 0.5,
     });
   }
+  // Confetti for the results screen: fixed seeded pieces, so the frame is identical on
+  // every run; they fall with raceTime, which is frozen once the race is over.
+  const confettiRandom = createRandom(4242);
+  const confetti = [];
+  const CONFETTI_COLOURS = ['#ffd23e', '#ff7a1a', '#19b8a6', '#8b5cf6', '#a3e635', '#f4f1e8'];
+  for (let i = 0; i < 90; i += 1) {
+    confetti.push({
+      x: confettiRandom() * 1280,
+      y: confettiRandom() * 720,
+      s: 4 + confettiRandom() * 5,
+      c: CONFETTI_COLOURS[i % CONFETTI_COLOURS.length],
+      v: 0.7 + confettiRandom() * 0.6,
+      ph: confettiRandom() * Math.PI * 2,
+    });
+  }
+  // Infield palms and lamp posts, picked once from a fixed seed and kept clear of the
+  // road and the harbour basin. Filled in lazily on the first paint (it needs the track).
+  let infield = null;
+  function infieldItems(world) {
+    if (infield) return infield;
+    const r = createRandom(1357);
+    infield = [];
+    for (let i = 0; i < 60 && infield.length < 13; i += 1) {
+      const x = 800 + r() * 1700;
+      const y = 480 + r() * 1000;
+      if (x > 1340 && x < 2280 && y > 600 && y < 1080) continue; // harbour basin
+      const near = world.track.nearest(x, y, 0);
+      if (near.distance < TRACK.halfWidth + 80) continue; // too close to the road
+      infield.push({ x, y, kind: r() < 0.6 ? 'palm' : 'lamp', s: 0.8 + r() * 0.5 });
+    }
+    return infield;
+  }
 
   function panel(x, y, w, h) {
     ctx.fillStyle = PALETTE.panel;
@@ -132,6 +164,51 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(2560, 1240, 130, 0, Math.PI * 2);
     ctx.fill();
+    // Infield palms and lamp posts with long sunset shadows stretching east, away from
+    // the low sun in the west.
+    for (const item of infieldItems(world)) {
+      ctx.save();
+      ctx.translate(item.x, item.y);
+      if (item.kind === 'palm') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(34 * item.s, 10 * item.s, 36 * item.s, 7 * item.s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#6b4a2a';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(4, -30 * item.s);
+        ctx.stroke();
+        ctx.strokeStyle = '#3f7a34';
+        ctx.lineWidth = 4;
+        for (let k = 0; k < 6; k += 1) {
+          const a = (k / 6) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(4, -30 * item.s);
+          ctx.quadraticCurveTo(4 + Math.cos(a) * 16, -30 * item.s + Math.sin(a) * 10, 4 + Math.cos(a) * 24, -30 * item.s + Math.sin(a) * 22);
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.fillRect(4, -2, 52 * item.s, 4);
+        ctx.strokeStyle = '#2b2f38';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -34 * item.s);
+        ctx.stroke();
+        ctx.fillStyle = '#ffd23e';
+        ctx.beginPath();
+        ctx.arc(0, -36 * item.s, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 210, 62, 0.25)';
+        ctx.beginPath();
+        ctx.arc(0, -36 * item.s, 13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   function edgePoints(track, side) {
@@ -156,6 +233,17 @@ export function createRenderer(canvas) {
     ctx.strokeStyle = PALETTE.asphaltEdge;
     ctx.lineWidth = 4;
     ctx.stroke();
+    // Thin white edge lines along both sides of the asphalt.
+    for (const side of [-1, 1]) {
+      const edge = edgePoints(track, side);
+      ctx.beginPath();
+      ctx.moveTo(edge[0][0], edge[0][1]);
+      for (const [x, y] of edge) ctx.lineTo(x, y);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(232, 228, 216, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
     // Kerbs: alternating red/white blocks on both edges of the hard corners.
     for (const run of track.kerbs) {
@@ -208,7 +296,7 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawScenery(world) {
+  function drawScenery(world, screen) {
     for (const item of world.track.scenery) {
       ctx.save();
       ctx.translate(item.x, item.y);
@@ -270,20 +358,23 @@ export function createRenderer(canvas) {
       }
       ctx.restore();
     }
-    // Grandstand along the start straight.
-    ctx.save();
-    ctx.translate(1120, 1830);
-    ctx.fillStyle = '#5a3a6e';
-    ctx.beginPath();
-    ctx.roundRect(-190, -10, 380, 46, 6);
-    ctx.fill();
-    ctx.fillStyle = '#7a5a8e';
-    for (let r = 0; r < 3; r += 1) ctx.fillRect(-180, -2 + r * 14, 360, 8);
-    ctx.fillStyle = '#ffd23e';
-    ctx.font = `700 15px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillText('SENJA SPRINT  •  HARBOUR GP', 0, 30);
-    ctx.restore();
+    // Grandstand along the start straight — hidden on the results screen, where its
+    // banner used to sit right behind the "BALAPAN LAGI" button.
+    if (screen !== SCREEN_OVER) {
+      ctx.save();
+      ctx.translate(1120, 1830);
+      ctx.fillStyle = '#5a3a6e';
+      ctx.beginPath();
+      ctx.roundRect(-190, -10, 380, 46, 6);
+      ctx.fill();
+      ctx.fillStyle = '#7a5a8e';
+      for (let r = 0; r < 3; r += 1) ctx.fillRect(-180, -2 + r * 14, 360, 8);
+      ctx.fillStyle = '#ffd23e';
+      ctx.font = `700 15px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('SENJA SPRINT  •  HARBOUR GP', 0, 30);
+      ctx.restore();
+    }
   }
 
   function drawSkids(car) {
@@ -299,7 +390,24 @@ export function createRenderer(canvas) {
     ctx.stroke();
   }
 
-  function drawCar(car, isPlayer) {
+  // Drift smoke: soft puffs over the car's most recent skid segments only, so the smoke
+  // sits where the car just drifted. Positions come from a hash of the segment index, not
+  // from Math.random, so the frame is identical on every run.
+  function drawSmoke(car) {
+    const marks = car.skidMarks;
+    if (marks.length === 0) return;
+    const start = Math.max(0, marks.length - 48);
+    for (let i = start; i < marks.length; i += 3) {
+      const [x1, y1, x2, y2] = marks[i];
+      const h = ((i * 2654435761) >>> 0) / 4294967296;
+      ctx.fillStyle = 'rgba(244, 241, 232, 0.10)';
+      ctx.beginPath();
+      ctx.arc((x1 + x2) / 2 + (h - 0.5) * 10, (y1 + y2) / 2 + (h - 0.5) * 10, 7 + h * 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawCar(car, isPlayer, showTags) {
     ctx.save();
     ctx.translate(car.x, car.y);
     ctx.rotate(car.heading);
@@ -358,26 +466,33 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     ctx.restore();
-    // Name tag above the car.
-    ctx.font = `700 12px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(10, 12, 20, 0.75)';
-    const label = `${car.place ? `${car.place}. ` : ''}${car.name}`;
-    const w = ctx.measureText(label).width + 12;
-    ctx.beginPath();
-    ctx.roundRect(car.x - w / 2, car.y - 34, w, 17, 8);
-    ctx.fill();
-    ctx.fillStyle = '#f4f1e8';
-    ctx.fillText(label, car.x, car.y - 21);
-    // Player marker.
-    if (isPlayer) {
-      ctx.fillStyle = PALETTE.gold;
+    // Name tag above the car — skipped when tags are off (results screen) or when the car
+    // is outside the viewport, so a tag can never hang half-clipped off a screen edge.
+    const sx = (car.x - cam.x) * ZOOM;
+    const sy = (car.y - cam.y) * ZOOM;
+    const tagTop = sy - 58 * ZOOM;
+    const tagBottom = sy - 17 * ZOOM;
+    if (showTags && sx > -70 && sx < 1350 && tagBottom > -4 && tagTop < 724) {
+      ctx.font = `700 12px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(10, 12, 20, 0.75)';
+      const label = `${car.place ? `${car.place}. ` : ''}${car.name}`;
+      const w = ctx.measureText(label).width + 12;
       ctx.beginPath();
-      ctx.moveTo(car.x, car.y - 46);
-      ctx.lineTo(car.x - 7, car.y - 58);
-      ctx.lineTo(car.x + 7, car.y - 58);
-      ctx.closePath();
+      ctx.roundRect(car.x - w / 2, car.y - 34, w, 17, 8);
       ctx.fill();
+      ctx.fillStyle = '#f4f1e8';
+      ctx.fillText(label, car.x, car.y - 21);
+      // Player marker.
+      if (isPlayer) {
+        ctx.fillStyle = PALETTE.gold;
+        ctx.beginPath();
+        ctx.moveTo(car.x, car.y - 46);
+        ctx.lineTo(car.x - 7, car.y - 58);
+        ctx.lineTo(car.x + 7, car.y - 58);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
   }
 
@@ -428,11 +543,12 @@ export function createRenderer(canvas) {
     text(`BEST ${formatTime(player.bestLap)}`, 234, 80, 11, PALETTE.muted, '700', 'right');
     // Top-right: minimap.
     drawMinimap(world);
-    // Bottom-right: speed.
+    // Bottom-right: speed. The status label sits well above the big number (the number's
+    // cap height reaches up to about y=627), so the two can never touch.
     panel(1080, 590, 184, 114);
     text(String(kmh(player.speed)), 1172, 664, 52, PALETTE.text, '800', 'center');
     text('KM/JAM', 1172, 690, 13, PALETTE.muted, '700', 'center');
-    text(player.finished ? 'FINISH' : player.offTrack ? 'OFF-TRACK!' : player.drifting ? 'DRIFT!' : 'ON TRACK', 1172, 626, 13, player.finished ? PALETTE.gold : player.offTrack ? '#ff9a5a' : PALETTE.muted, '800', 'center');
+    text(player.finished ? 'FINISH' : player.offTrack ? 'OFF-TRACK!' : player.drifting ? 'DRIFT!' : 'ON TRACK', 1172, 612, 13, player.finished ? PALETTE.gold : player.offTrack ? '#ff9a5a' : PALETTE.muted, '800', 'center');
     // Bottom-left: lap times + standings.
     panel(16, 560, 300, 144);
     text('KLASEMEN', 32, 586, 13, PALETTE.muted, '800');
@@ -519,6 +635,14 @@ export function createRenderer(canvas) {
     ctx.roundRect(BUTTON_AGAIN.x, BUTTON_AGAIN.y, BUTTON_AGAIN.w, BUTTON_AGAIN.h, 12);
     ctx.fill();
     text('↻  BALAPAN LAGI', 640, BUTTON_AGAIN.y + 42, 22, '#fff', '800', 'center');
+    // Confetti over the results screen (seeded pieces, falling with the frozen raceTime,
+    // so the screenshot is the same on every run).
+    for (const p of confetti) {
+      const y = (p.y + world.raceTime * 34 * p.v) % 740 - 10;
+      const x = p.x + Math.sin(world.raceTime * 1.5 + p.ph) * 10;
+      ctx.fillStyle = p.c;
+      ctx.fillRect(x, y, p.s, p.s * 0.6);
+    }
   }
 
   function draw(state, screen, best) {
@@ -541,8 +665,9 @@ export function createRenderer(canvas) {
     drawGround(world);
     drawTrack(world);
     for (const car of world.cars) drawSkids(car);
-    drawScenery(world);
-    for (const car of world.cars) drawCar(car, car === player);
+    for (const car of world.cars) drawSmoke(car);
+    drawScenery(world, screen);
+    for (const car of world.cars) drawCar(car, car === player, screen !== SCREEN_OVER);
     ctx.restore();
 
     drawHud(world, screen, best);

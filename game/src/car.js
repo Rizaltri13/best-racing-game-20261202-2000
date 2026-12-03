@@ -97,7 +97,11 @@ export function stepCar(car, track, dt, drive) {
   if (car.offTrack) car.speed -= car.speed * TRACK.offTrackDrag * dt;
   if (onKerb && Math.abs(car.speed) > 120) car.speed -= car.speed * 0.35 * dt;
   if (Math.abs(car.speed) < 4 && drive.throttle === 0) car.speed = 0;
-  car.speed = Math.max(-140, Math.min(TRACK.topSpeed * 1.04, car.speed));
+  // Optional per-drive top-speed cap (a fraction of the normal clamp): the shot stager
+  // uses it to slow the AI a touch so the staged finish shows a player win. Real play
+  // never sets it, so the race balance is untouched.
+  const cap = TRACK.topSpeed * 1.04 * (drive.topSpeedMul ?? 1);
+  car.speed = Math.max(-140, Math.min(cap, car.speed));
 
   car.x += Math.cos(car.heading) * car.speed * dt;
   car.y += Math.sin(car.heading) * car.speed * dt;

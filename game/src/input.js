@@ -30,7 +30,10 @@ export function createInput(canvas) {
       x: (event.clientX - rect.left) * scaleX,
       y: (event.clientY - rect.top) * scaleY,
     };
-    actions |= ACTION_CONFIRM;
+    // No ACTION_CONFIRM here on purpose: a click anywhere used to start/restart the race
+    // at once. The game only confirms a click that lands inside the active button
+    // (main.js checks the click against BUTTON_START / BUTTON_AGAIN); keyboard Enter/Space
+    // still confirms from anywhere.
   }
 
   window.addEventListener('keydown', keyDown);

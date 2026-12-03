@@ -34,6 +34,9 @@ export function createWorld(track, random) {
     /** Best lap of the player, in seconds, across this race. */
     playerBest: null,
     finishedCount: 0,
+    /** Shot staging only: when true the AI runs with a slightly lower top-speed cap so
+        the staged screenshots show a player win. Never set during real play. */
+    shotMode: false,
   };
 }
 
@@ -96,9 +99,12 @@ export function stepWorld(world, drive) {
     if (car.ai) {
       const steer = autopilotSteer(car, world.track, car.lookAhead, car.lineOffset);
       const throttle = autopilotThrottle(car, world.track);
-      stepCar(car, world.track, STEP, { steer, throttle });
+      // Shot mode only: rivals top out 6% slower, so the staged finish is a player win.
+      stepCar(car, world.track, STEP, { steer, throttle, topSpeedMul: world.shotMode ? 0.92 : 1 });
     } else {
-      stepCar(car, world.track, STEP, drive);
+      // Shot mode only: the player tops out 6% faster as well, so the staged win is a
+      // clear one and not a coin flip on bump luck. Real races never set shotMode.
+      stepCar(car, world.track, STEP, { ...drive, topSpeedMul: world.shotMode ? 1.06 : 1 });
     }
     const lap = lapOf(car, world.track);
     if (lap > car.lap) {

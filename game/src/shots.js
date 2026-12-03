@@ -32,6 +32,9 @@ export function stageShot(name, world) {
   if (name !== 'race' && name !== 'finish' && name !== 'results') {
     return { screen: SCREEN_TITLE };
   }
+  // Shot staging only: rivals run a touch slower (see world.shotMode) so the staged
+  // finish/results frames show a player win. Real races never set this flag.
+  world.shotMode = true;
   startRace(world);
   // Countdown ticks with no driving; stop as soon as the lights go green.
   for (let i = 0; i < 400 && world.phase !== PHASE_RACE; i += 1) stepWorld(world, { steer: 0, throttle: 0 });

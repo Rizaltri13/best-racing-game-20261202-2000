@@ -153,6 +153,13 @@ export function createTrack(random) {
       let d = to - from;
       if (d > count / 2) d -= count;
       if (d < -count / 2) d += count;
+      // Guard: a car can only crawl backwards (top reverse speed is 140 px/s, under one
+      // sample per fixed step), so a large negative jump in one step can only be a
+      // nearest-index glitch when a shoved car crosses sample 0 by the start line — a
+      // forward jump across more than half the loop wraps into a big negative here. Ignore
+      // it instead of letting progress leap backwards a lap. Forward jumps are left alone:
+      // cutting a corner can legitimately move the nearest sample ahead by many places.
+      if (d < -10) return 0;
       return d * SAMPLE_STEP;
     },
     /** Point `ahead` pixels past sample `index` along the loop. */
